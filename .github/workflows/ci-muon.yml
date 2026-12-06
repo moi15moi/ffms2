@@ -46,9 +46,8 @@ jobs:
       - name: Install deps (ubuntu)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          sudo add-apt-repository ppa:ubuntuhandbook1/ffmpeg7 -y
           sudo apt-get update
-          sudo apt-get install libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev libcurl4-openssl-dev libarchive-dev
+          sudo apt-get install -y libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev libcurl4-openssl-dev libarchive-dev
 
       # When ubuntu will ship muon 0.6.0 or higher, remove this
       - name: Install muon (ubuntu)
