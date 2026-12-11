@@ -1,0 +1,119 @@
+name: Muon Build
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  build-muon:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        compiler: [g++, clang++, msys2-gcc]
+        ffmpeg_configure_args: ["--disable-shared --enable-static", "--disable-static --enable-shared"]
+        ffms2_default_library: [static, shared, both]
+        exclude:
+          # ---------- Linux ----------
+          - os: ubuntu-latest
+            compiler: msys2-gcc
+
+          # ---------- macOS ----------
+          - os: macos-latest
+            compiler: g++
+          - os: macos-latest
+            compiler: msys2-gcc
+
+          # ---------- Windows ----------
+          - os: windows-latest
+            compiler: g++
+          - os: windows-latest
+            compiler: clang++
+        include:
+          - compiler: g++
+            cc: gcc
+            cxx: g++
+          - compiler: clang++
+            cc: clang
+            cxx: clang++
+          - compiler: msys2-gcc
+            cc: gcc
+            cxx: g++
+
+    name: "Test muon (${{ matrix.os }}, ${{ matrix.compiler }}, ffmpeg=${{ matrix.ffmpeg_configure_args }}, ffms2=${{ matrix.ffms2_default_library }})"
+    runs-on: ${{ matrix.os }}
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    defaults:
+      run:
+        shell: ${{ (matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash') }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install deps (ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf automake wget nasm libcurl4-openssl-dev libarchive-dev
+
+      # When ubuntu will ship muon 0.6.0 or higher, remove this
+      - name: Install muon (ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        uses: muon-build/build-with-muon@v2
+
+      - name: Install deps (macOS)
+        if: matrix.os == 'macos-latest'
+        run: |
+          brew update
+          brew install autoconf automake libtool wget muon
+
+      - name: Setup MSYS2 (UCRT64)
+        if: matrix.compiler == 'msys2-gcc'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          pacboy: >-
+            autotools
+            ca-certificates
+            muon
+            nasm
+            toolchain
+
+      - name: Download ffmpeg
+        run: wget https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n8.0.3.tar.gz
+
+      - name: Extract ffmpeg
+        run: tar xf n8.0.3.tar.gz
+
+      - name: Create build_dependencies directory
+        run: mkdir "build_dependencies"
+
+      - name: Configure ffmpeg
+        run: |
+          ABS_BUILD_PATH="$(realpath "$(pwd)/../build_dependencies")"
+          ./configure ${{ matrix.ffmpeg_configure_args }} --enable-pic --prefix="$ABS_BUILD_PATH/usr/local" --disable-programs --disable-doc --disable-avdevice --disable-avfilter --disable-encoders --disable-muxers --disable-debug --disable-hwaccels --disable-network --disable-autodetect
+        working-directory: FFmpeg-n8.0.3
+
+      - name: Build ffmpeg
+        run: make
+        working-directory: FFmpeg-n8.0.3
+
+      - name: Install ffmpeg
+        run: make install
+        working-directory: FFmpeg-n8.0.3
+
+      - name: Configure with muon + build
+        run: >
+          muon build
+          -Ddefault_library=${{ matrix.ffms2_default_library }}
+          -Dtest=enabled
+          -Dpkg_config_path="$(pwd)/build_dependencies/usr/local/lib/pkgconfig"
+          builddir
+
+      - name: Run tests
+        run: muon -C builddir test -S
